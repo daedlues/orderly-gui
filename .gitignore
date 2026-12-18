@@ -27,6 +27,28 @@ htmlcov/
 .env.*
 !.env.example
 
+# Logs and local Watchtower / sample / orderly runtime outputs
+*.log
+*.log.*
+logs/
+sandbox/
+backups/
+sample_output/
+.orderly/
+.watchtower_state.json
+.watchtower-tmp-*.part
+
+# Local planning, handoff, and agent working docs
+AGENT_SPEC.md
+orderly-handoff.md
+plan.md
+report.md
+
+# Editor swap / backup files
+*.swp
+*.swo
+*~
+
 # OS files
 .DS_Store
 Thumbs.db
