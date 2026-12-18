@@ -39,6 +39,7 @@ sample_output/
 .watchtower-tmp-*.part
 
 # Local planning, handoff, and agent working docs
+AGENTS.md
 AGENT_SPEC.md
 orderly-handoff.md
 plan.md
