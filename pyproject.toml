@@ -5,11 +5,15 @@ build-backend = "hatchling.build"
 [project]
 name = "orderly-gui"
 version = "0.1.0"
-description = "A Python project."
+description = "Safe desktop GUI and Watchtower versioned backup pipeline for orderly."
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [{ name = "Sherif-Dev" }]
-dependencies = []
+dependencies = [
+    "customtkinter>=6.0.0",
+    "orderly",
+    "watchdog>=7.1.1",
+]
 
 [project.scripts]
 "orderly-gui" = "orderly_gui.main:main"
@@ -41,3 +45,6 @@ venv = ".venv"
 include = ["src", "tests"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
+
+[tool.uv.sources]
+orderly = { git = "https://github.com/daedlues/orderly.git", branch = "main" }
