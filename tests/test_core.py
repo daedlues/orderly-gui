@@ -288,9 +288,10 @@ def test_scan_inventory_skips_symlinks_and_special_files(tmp_path: Path) -> None
     _make_symlink(inbox / "dir_link", outside, is_dir=True)
 
     fifo_created = False
-    if hasattr(os, "mkfifo"):
+    mkfifo = getattr(os, "mkfifo", None)
+    if mkfifo is not None:
         try:
-            os.mkfifo(inbox / "pipe.fifo")
+            mkfifo(inbox / "pipe.fifo")
             fifo_created = True
         except OSError:
             fifo_created = False
