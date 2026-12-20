@@ -3,17 +3,23 @@
 from .core import (
     DEFAULT_EXCLUDE_DIRS,
     analyze_folder,
+    archive_stale_history,
     diff_snapshots,
+    example_orderly_config_dict,
+    example_watchtower_config_dict,
     execute_organize,
     execute_undo,
+    explain_history_error,
     list_runs,
     preview_organize,
     preview_undo,
     scan_inventory,
     validate_directory_root,
     validate_source_destination,
+    write_example_config,
 )
 from .models import (
+    ArchiveHistoryResult,
     BackupRecord,
     BackupRunResult,
     CategoryBreakdown,
@@ -51,6 +57,7 @@ from .watcher import (
 
 __all__ = [
     "DEFAULT_EXCLUDE_DIRS",
+    "ArchiveHistoryResult",
     "BackupRecord",
     "BackupRunResult",
     "BackupStateStore",
@@ -78,11 +85,15 @@ __all__ = [
     "WatchtowerConfig",
     "WatchtowerService",
     "analyze_folder",
+    "archive_stale_history",
     "backup_file_to_vault",
     "diff_snapshots",
+    "example_orderly_config_dict",
+    "example_watchtower_config_dict",
     "execute_backup_plan",
     "execute_organize",
     "execute_undo",
+    "explain_history_error",
     "list_runs",
     "load_watchtower_config",
     "plan_collision_safe_path",
@@ -92,4 +103,5 @@ __all__ = [
     "scan_inventory",
     "validate_directory_root",
     "validate_source_destination",
+    "write_example_config",
 ]

@@ -257,6 +257,22 @@ class RunHistoryResult:
 
 
 @dataclass(frozen=True)
+class ArchiveHistoryResult:
+    """Typed outcome of archiving stale or corrupted .orderly journal files."""
+
+    root: Path
+    executed: bool
+    archived_files: tuple[str, ...] = ()
+    archive_dir: Path | None = None
+    errors: tuple[OperationError, ...] = ()
+
+    @property
+    def ok(self) -> bool:
+        """True when stale history archiving succeeded without errors."""
+        return not self.errors
+
+
+@dataclass(frozen=True)
 class WatchEvent:
     """Normalized filesystem event emitted by the intake watcher."""
 

@@ -11,18 +11,21 @@ import json
 import os
 import stat
 from collections.abc import Collection, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 from orderly.analysis import analyze_folder as _orderly_analyze_folder
 from orderly.config import OrderlyConfig, load_config
-from orderly.journal import check_history
+from orderly.journal import check_history, operation_lock
 from orderly.journal import list_runs as _orderly_list_runs
 from orderly.moves import MoveAction, plan_moves
 from orderly.operations import execute_moves, plan_undo
 from orderly.operations import execute_undo as _orderly_execute_undo
 
 from .models import (
+    ArchiveHistoryResult,
     CategoryBreakdown,
     FileStamp,
     FolderAnalysis,
@@ -722,3 +725,276 @@ def execute_undo(
         actions=tuple(_convert_action(a) for a in completed.actions),
         errors=errors,
     )
+
+
+def explain_history_error(message: str) -> str:
+    """Return a plain-English explanation for common orderly journal/history errors."""
+    lowered = message.lower()
+    if "root changed since planning" in lowered:
+        return (
+            "This folder contains an older .orderly/ journal copied or moved from "
+            "another directory or drive. Because its recorded folder identity no "
+            "longer matches this folder, Orderly blocks new moves for safety. "
+            "You can safely archive the stale journal to unblock organizing "
+            "(your files and .orderly/config.json will be kept)."
+        )
+    if "needs recovery" in lowered:
+        return (
+            "A previous organization run did not finish cleanly. Select that run "
+            "and click 'Undo Run...' to restore it, or archive the stale journal "
+            "if you no longer want to undo it."
+        )
+    if "cannot read journal" in lowered or "invalid" in lowered:
+        return (
+            "A journal file inside .orderly/ could not be validated. You can safely "
+            "archive the stale journal to unblock organizing without deleting any "
+            "of your files."
+        )
+    return message
+
+
+def archive_stale_history(
+    root: Path | str,
+    *,
+    config_path: Path | str | None = None,
+    execute: bool = False,
+) -> ArchiveHistoryResult:
+    """Non-destructively move stale/corrupted .orderly journals into an archive folder.
+
+    Preserves ``.orderly/config.json`` and all healthy completed/undone run journals.
+    Defaults to dry-run (``execute=False``), making zero filesystem writes unless
+    ``execute=True`` is explicitly passed.
+    """
+    resolved_root = validate_directory_root(root)
+    state_dir = resolved_root / ".orderly"
+    try:
+        state_meta = state_dir.lstat()
+    except FileNotFoundError:
+        return ArchiveHistoryResult(root=resolved_root, executed=False)
+    except OSError as exc:
+        return ArchiveHistoryResult(
+            root=resolved_root,
+            executed=False,
+            errors=(OperationError(code="history_error", message=str(exc)),),
+        )
+
+    if stat.S_ISLNK(state_meta.st_mode) or not stat.S_ISDIR(state_meta.st_mode):
+        return ArchiveHistoryResult(
+            root=resolved_root,
+            executed=False,
+            errors=(
+                OperationError(
+                    code="history_error",
+                    message=".orderly must be a real directory on the root filesystem.",
+                ),
+            ),
+        )
+
+    history = list_runs(resolved_root, config_path=config_path)
+    if not history.ok:
+        return ArchiveHistoryResult(
+            root=resolved_root,
+            executed=False,
+            errors=history.errors,
+        )
+
+    stale_run_ids = [
+        run.run_id
+        for run in history.runs
+        if run.needs_recovery or run.status == "corrupted"
+    ]
+    if not stale_run_ids:
+        return ArchiveHistoryResult(root=resolved_root, executed=False)
+
+    candidates: list[Path] = []
+    for run_id in stale_run_ids:
+        for suffix in (".jsonl", ".log"):
+            candidate = state_dir / f"{run_id}{suffix}"
+            try:
+                meta = candidate.lstat()
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                return ArchiveHistoryResult(
+                    root=resolved_root,
+                    executed=False,
+                    errors=(
+                        OperationError(
+                            code="history_error",
+                            message=f"Cannot inspect {candidate.name}: {exc}",
+                            path=candidate.name,
+                        ),
+                    ),
+                )
+            if stat.S_ISLNK(meta.st_mode) or not stat.S_ISREG(meta.st_mode):
+                return ArchiveHistoryResult(
+                    root=resolved_root,
+                    executed=False,
+                    errors=(
+                        OperationError(
+                            code="history_error",
+                            message=(
+                                f"Refusing to archive non-regular file: "
+                                f"{candidate.name}"
+                            ),
+                            path=candidate.name,
+                        ),
+                    ),
+                )
+            candidates.append(candidate)
+
+    planned_names = tuple(c.name for c in candidates)
+    if not execute:
+        return ArchiveHistoryResult(
+            root=resolved_root,
+            executed=False,
+            archived_files=planned_names,
+        )
+
+    try:
+        with operation_lock(resolved_root):
+            archive_parent = state_dir / "archived_history"
+            if archive_parent.exists() or archive_parent.is_symlink():
+                parent_meta = archive_parent.lstat()
+                if stat.S_ISLNK(parent_meta.st_mode) or not stat.S_ISDIR(
+                    parent_meta.st_mode
+                ):
+                    raise ValueError(
+                        "Unsafe .orderly/archived_history path (not a real directory)."
+                    )
+            else:
+                archive_parent.mkdir(mode=0o700)
+
+            stamp = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%SZ")
+            archive_dir = archive_parent / stamp
+            suffix_idx = 1
+            while archive_dir.exists() or archive_dir.is_symlink():
+                archive_dir = archive_parent / f"{stamp}_{suffix_idx}"
+                suffix_idx += 1
+            archive_dir.mkdir(mode=0o700)
+
+            moved: list[str] = []
+            for src_file in candidates:
+                if not src_file.exists():
+                    continue
+                target = archive_dir / src_file.name
+                os.rename(src_file, target)
+                moved.append(src_file.name)
+    except (OSError, ValueError) as exc:
+        return ArchiveHistoryResult(
+            root=resolved_root,
+            executed=False,
+            errors=(OperationError(code="history_error", message=str(exc)),),
+        )
+
+    return ArchiveHistoryResult(
+        root=resolved_root,
+        executed=True,
+        archived_files=tuple(moved),
+        archive_dir=archive_dir,
+    )
+
+
+def example_orderly_config_dict() -> dict[str, Any]:
+    """Return a rich, ready-to-use example JSON config for Organize mode."""
+    return {
+        "clear_defaults": False,
+        "categories": {
+            "Documents": [
+                ".pdf",
+                ".doc",
+                ".docx",
+                ".txt",
+                ".md",
+                ".rtf",
+                ".odt",
+                ".epub",
+            ],
+            "Spreadsheets": [".csv", ".tsv", ".xls", ".xlsx", ".ods"],
+            "Presentations": [".ppt", ".pptx", ".key", ".odp"],
+            "Images": [
+                ".jpg",
+                ".jpeg",
+                ".png",
+                ".gif",
+                ".webp",
+                ".svg",
+                ".bmp",
+                ".heic",
+                ".tiff",
+            ],
+            "Design": [".psd", ".ai", ".fig", ".xd", ".sketch", ".blend"],
+            "Audio": [".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".opus"],
+            "Videos": [".mp4", ".mkv", ".mov", ".avi", ".webm", ".wmv", ".m4v"],
+            "Archives": [".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar"],
+            "Code": [
+                ".py",
+                ".js",
+                ".ts",
+                ".tsx",
+                ".jsx",
+                ".html",
+                ".css",
+                ".json",
+                ".toml",
+                ".yaml",
+                ".yml",
+                ".sql",
+                ".sh",
+                ".ps1",
+                ".go",
+                ".rs",
+                ".java",
+                ".c",
+                ".cpp",
+            ],
+            "Installers": [".exe", ".msi", ".dmg", ".pkg", ".deb", ".rpm", ".AppImage"],
+            "Data": [".parquet", ".sqlite", ".db", ".xml", ".ndjson"],
+        },
+        "filenames": {
+            "README": "Documents",
+            "LICENSE": "Documents",
+            "Makefile": "Code",
+            "Dockerfile": "Code",
+            "requirements.txt": "Code",
+            "pyproject.toml": "Code",
+        },
+    }
+
+
+def example_watchtower_config_dict() -> dict[str, Any]:
+    """Return a complete, safe (dry-run) example JSON config for Watchtower CLI."""
+    return {
+        "source": "./sandbox/inbox",
+        "destination": "./sandbox/backups",
+        "recursive": True,
+        "execute": False,
+        "once": False,
+        "verify_sha256": True,
+        "debounce_seconds": 0.5,
+        "check_interval_seconds": 0.25,
+        "required_stable_checks": 2,
+        "stability_timeout_seconds": 30.0,
+        "ignore_suffixes": [".tmp", ".part", ".crdownload", ".download", "~"],
+        "exclude_dir_names": [".orderly", ".git", "__pycache__"],
+        "log_file": "./logs/watchtower.log",
+    }
+
+
+def write_example_config(
+    target_path: Path | str,
+    *,
+    kind: str = "orderly",
+) -> Path:
+    """Write a starter JSON config file for either 'orderly' or 'watchtower'."""
+    if kind == "orderly":
+        payload = example_orderly_config_dict()
+    elif kind == "watchtower":
+        payload = example_watchtower_config_dict()
+    else:
+        raise ValueError(f"Unknown example config kind: {kind}")
+
+    dest = Path(target_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return dest

@@ -36,8 +36,8 @@ Start the desktop interface with:
 uv run orderly-gui
 ```
 
-- **Organize mode:** Pick a folder, click **Preview (Dry-Run)** to inspect planned moves, then click **Execute...** and confirm. Use **Undo Run...** to restore a previous run.
-- **Backup mode:** Pick separate source and destination folders, click **Preview (Dry-Run)** to check planned copies and collisions, then click **Execute...** and confirm.
+- **Organize In-Place mode:** Pick a folder, optionally load a custom category JSON (or click **Save Example JSON...** to create one), click **Preview (Dry-Run)**, then click **Execute...** and confirm. Use **Undo Run...** to restore a previous run.
+- **Backup to Vault mode:** Pick separate source and destination folders, click **Preview (Dry-Run)** to check planned copies and collisions, then click **Execute...** and confirm.
 
 ### Command-Line Watcher (Dry-Run First, Then Execute)
 
@@ -78,23 +78,11 @@ uv run orderly-gui --source "C:\Users\Alex\Downloads\inbox" --destination "D:\Ba
 
 ### Using a JSON Config File
 
-Save reusable watcher settings in a JSON file and pass `--config`. Command-line flags override values from the file.
-
-```json
-{
-  "source": "./sandbox/inbox",
-  "destination": "./sandbox/backups",
-  "recursive": true,
-  "execute": false,
-  "verify_sha256": true,
-  "ignore_suffixes": [".tmp", ".part", ".crdownload", "~"],
-  "log_file": "./logs/watchtower.log"
-}
-```
+Starter config templates are included in `examples/` (`examples/orderly-config.example.json` for category rules and `examples/watchtower-config.example.json` for the watcher). You can also generate either file directly from the desktop app via **Save Example JSON...**. Command-line flags override values from a Watchtower JSON file:
 
 ```bash
-uv run orderly-gui --config ./watchtower.json --once
-uv run orderly-gui --config ./watchtower.json --execute
+uv run orderly-gui --config ./examples/watchtower-config.example.json --once
+uv run orderly-gui --config ./examples/watchtower-config.example.json --execute
 ```
 
 ## Safety Warnings & Limitations

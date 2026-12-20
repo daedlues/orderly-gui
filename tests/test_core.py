@@ -11,15 +11,20 @@ import pytest
 
 from orderly_gui.core import (
     analyze_folder,
+    archive_stale_history,
     diff_snapshots,
+    example_orderly_config_dict,
+    example_watchtower_config_dict,
     execute_organize,
     execute_undo,
+    explain_history_error,
     list_runs,
     preview_organize,
     preview_undo,
     scan_inventory,
     validate_directory_root,
     validate_source_destination,
+    write_example_config,
 )
 from orderly_gui.models import PathValidationError
 
@@ -572,3 +577,114 @@ def test_organize_custom_config_and_logger_handler_preservation(tmp_path: Path) 
         assert sentinel_handler in orderly_logger.handlers
     finally:
         orderly_logger.removeHandler(sentinel_handler)
+
+
+def test_archive_stale_history_unblocks_copied_folder_and_preserves_config(
+    tmp_path: Path,
+) -> None:
+    import shutil
+
+    # 1. Organize folder A so it creates a real .orderly/<run_id>.jsonl journal
+    folder_a = tmp_path / "original_messy"
+    folder_a.mkdir()
+    (folder_a / "song.mp3").write_text("audio", encoding="utf-8")
+    plan_a = preview_organize(folder_a)
+    res_a = execute_organize(plan_a, execute=True)
+    assert res_a.ok
+    assert res_a.run_id is not None
+
+    # Add a custom .orderly/config.json to verify archiving preserves it
+    (folder_a / ".orderly" / "config.json").write_text(
+        json.dumps({"categories": {"Custom": [".xyz"]}}),
+        encoding="utf-8",
+    )
+
+    # 2. Copy folder A (including .orderly/) to folder B -> different inode!
+    folder_b = tmp_path / "copied_messy"
+    shutil.copytree(folder_a, folder_b)
+    (folder_b / "fresh.txt").write_text("new-doc", encoding="utf-8")
+
+    # Preview on copied folder B is blocked by "The root changed since planning"
+    blocked_plan = preview_organize(folder_b)
+    assert blocked_plan.has_errors
+    assert blocked_plan.status == "blocked"
+    assert not blocked_plan.can_execute
+    assert blocked_plan.errors[0].code == "history_error"
+    assert "root changed since planning" in blocked_plan.errors[0].message.lower()
+    hint = explain_history_error(blocked_plan.errors[0].message)
+    assert "copied or moved" in hint.lower()
+
+    # Dry-run archive does not touch disk
+    dry = archive_stale_history(folder_b, execute=False)
+    assert dry.ok
+    assert not dry.executed
+    assert f"{res_a.run_id}.jsonl" in dry.archived_files
+    assert (folder_b / ".orderly" / f"{res_a.run_id}.jsonl").exists()
+
+    # Real archive moves stale journal + log into .orderly/archived_history/<ts>/
+    archived = archive_stale_history(folder_b, execute=True)
+    assert archived.ok
+    assert archived.executed
+    assert archived.archive_dir is not None
+    assert (archived.archive_dir / f"{res_a.run_id}.jsonl").exists()
+    assert not (folder_b / ".orderly" / f"{res_a.run_id}.jsonl").exists()
+    # User config and files remain intact
+    assert (folder_b / ".orderly" / "config.json").exists()
+    assert (folder_b / "fresh.txt").exists()
+
+    # Preview on folder B is now unblocked and ready to execute!
+    unblocked = preview_organize(folder_b)
+    assert not unblocked.has_errors
+    assert unblocked.can_execute
+    assert len(unblocked.actions) == 1
+    assert unblocked.actions[0].source == "fresh.txt"
+
+
+def test_shipped_and_generated_example_configs_are_valid(tmp_path: Path) -> None:
+    from orderly.config import load_config
+
+    from orderly_gui.watcher import load_watchtower_config
+
+    repo_root = Path(__file__).resolve().parent.parent
+    orderly_example = repo_root / "examples" / "orderly-config.example.json"
+    watchtower_example = repo_root / "examples" / "watchtower-config.example.json"
+
+    assert orderly_example.is_file()
+    assert watchtower_example.is_file()
+
+    # Shipped files stay in sync with bundled template builders
+    assert json.loads(orderly_example.read_text(encoding="utf-8")) == (
+        example_orderly_config_dict()
+    )
+    assert json.loads(watchtower_example.read_text(encoding="utf-8")) == (
+        example_watchtower_config_dict()
+    )
+
+    # Orderly example parses cleanly with orderly.config.load_config
+    parsed_orderly = load_config(orderly_example)
+    assert "Spreadsheets" in parsed_orderly.categories
+    assert "Code" in parsed_orderly.categories
+    assert parsed_orderly.filename_categories["dockerfile"] == "Code"
+
+    # Watchtower example parses cleanly with load_watchtower_config
+    src = tmp_path / "inbox"
+    dst = tmp_path / "vault"
+    src.mkdir()
+    parsed_watchtower = load_watchtower_config(
+        config_path=watchtower_example,
+        source=src,
+        destination=dst,
+    )
+    assert parsed_watchtower.execute is False
+    assert parsed_watchtower.verify_sha256 is True
+
+    # write_example_config writes both kinds cleanly
+    out_ord = write_example_config(tmp_path / "out_ord.json", kind="orderly")
+    out_wt = write_example_config(tmp_path / "out_wt.json", kind="watchtower")
+    assert load_config(out_ord).categories == parsed_orderly.categories
+    assert (
+        load_watchtower_config(
+            config_path=out_wt, source=src, destination=dst
+        ).verify_sha256
+        is True
+    )

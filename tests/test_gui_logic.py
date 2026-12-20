@@ -9,14 +9,20 @@ from pathlib import Path
 
 import pytest
 
-from orderly_gui.core import scan_inventory
+from orderly_gui.core import execute_organize, preview_organize, scan_inventory
 from orderly_gui.gui import (
     BackupPreview,
     GuiController,
+    PreviewRow,
+    available_categories,
     build_backup_preview,
+    filter_and_sort_rows,
+    format_preview_stats,
+    format_run_label,
     format_size,
     parse_ignore_suffixes,
 )
+from orderly_gui.models import RunRecord
 
 
 def _wait_and_drain(controller: GuiController, timeout: float = 5.0) -> None:
@@ -279,3 +285,101 @@ def test_gui_default_backup_executor_runs_real_versioned_vault(tmp_path: Path) -
     assert (dst / "report.txt").read_text(encoding="utf-8") == "gui-backup-v1"
     assert (src / "report.txt").read_text(encoding="utf-8") == "gui-backup-v1"
     assert "Copied: 1" in ctrl.state.summary_text
+
+
+def test_gui_preview_filtering_sorting_stats_and_run_labels() -> None:
+    rows = (
+        PreviewRow(
+            "z_song.mp3", "Audio", "Audio/z_song.mp3", "5.00 KB", "Planned", 5000
+        ),
+        PreviewRow(
+            "a_doc.pdf", "Documents", "Documents/a_doc.pdf", "200 B", "Planned", 200
+        ),
+        PreviewRow(
+            "m_pic.png", "Images", "Images/m_pic.png", "1.20 MB", "Planned", 1_200_000
+        ),
+    )
+
+    assert available_categories(rows) == ("All", "Audio", "Documents", "Images")
+
+    by_size_desc = filter_and_sort_rows(rows, sort_column="size", descending=True)
+    assert [r.source for r in by_size_desc] == ["m_pic.png", "z_song.mp3", "a_doc.pdf"]
+
+    only_docs = filter_and_sort_rows(rows, category="Documents")
+    assert [r.source for r in only_docs] == ["a_doc.pdf"]
+    assert "Showing 1 of 3 files" in format_preview_stats(rows, only_docs)
+    assert "3 files" in format_preview_stats(rows, rows)
+
+    by_query = filter_and_sort_rows(rows, query="song")
+    assert [r.source for r in by_query] == ["z_song.mp3"]
+
+    corrupted_label = format_run_label(
+        RunRecord(
+            run_id="4fb8af30c9aa4c42910a2d4f06d4375e",
+            status="corrupted",
+            file_count=0,
+            moved_files=0,
+            restored_files=0,
+            size_bytes=0,
+            needs_recovery=True,
+            error="The root changed since planning",
+        )
+    )
+    assert corrupted_label == "4fb8af30… — corrupted (needs recovery)"
+
+    complete_label = format_run_label(
+        RunRecord(
+            run_id="11112222333344445555666677778888",
+            status="complete",
+            file_count=12,
+            moved_files=12,
+            restored_files=0,
+            size_bytes=1024,
+            needs_recovery=False,
+        )
+    )
+    assert complete_label == "11112222… — complete (12 files)"
+
+
+def test_gui_controller_stale_history_banner_and_archive_recovery(
+    tmp_path: Path,
+) -> None:
+    import shutil
+
+    orig = tmp_path / "orig"
+    orig.mkdir()
+    (orig / "a.txt").write_text("alpha", encoding="utf-8")
+    p = preview_organize(orig)
+    assert execute_organize(p, execute=True).ok
+
+    copied = tmp_path / "copied_desktop_messy"
+    shutil.copytree(orig, copied)
+    (copied / "new_photo.png").write_text("png-bytes", encoding="utf-8")
+
+    ctrl = GuiController()
+    ctrl.set_paths(source=str(copied))
+    assert ctrl.start_preview() is None
+    _wait_and_drain(ctrl)
+
+    # Blocked with plain-English warning banner + Archive button enabled
+    assert ctrl.state.warning_banner_text
+    assert "copied or moved" in ctrl.state.warning_banner_text.lower()
+    assert ctrl.state.can_archive_stale_history
+    assert ctrl.control_states().archive_history_enabled
+    assert not ctrl.control_states().execute_enabled
+
+    # Unconfirmed archive is rejected
+    assert ctrl.start_archive_stale_history(confirmed=False) is not None
+    assert ctrl.build_archive_history_confirmation_message() is not None
+
+    # Confirmed archive moves stale journal and auto-refreshes Preview cleanly
+    assert ctrl.start_archive_stale_history(confirmed=True) is None
+    _wait_and_drain(ctrl)
+
+    assert not ctrl.state.warning_banner_text
+    assert not ctrl.state.can_archive_stale_history
+    assert ctrl.control_states().execute_enabled
+    assert ctrl.state.organize_plan is not None
+    assert ctrl.state.organize_plan.can_execute
+    assert len(ctrl.state.preview_rows) == 1
+    assert ctrl.state.preview_rows[0].source == "new_photo.png"

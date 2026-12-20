@@ -1,0 +1,25 @@
+{
+  "source": "./sandbox/inbox",
+  "destination": "./sandbox/backups",
+  "recursive": true,
+  "execute": false,
+  "once": false,
+  "verify_sha256": true,
+  "debounce_seconds": 0.5,
+  "check_interval_seconds": 0.25,
+  "required_stable_checks": 2,
+  "stability_timeout_seconds": 30.0,
+  "ignore_suffixes": [
+    ".tmp",
+    ".part",
+    ".crdownload",
+    ".download",
+    "~"
+  ],
+  "exclude_dir_names": [
+    ".orderly",
+    ".git",
+    "__pycache__"
+  ],
+  "log_file": "./logs/watchtower.log"
+}

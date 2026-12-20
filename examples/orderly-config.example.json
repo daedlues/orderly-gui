@@ -1,0 +1,120 @@
+{
+  "clear_defaults": false,
+  "categories": {
+    "Documents": [
+      ".pdf",
+      ".doc",
+      ".docx",
+      ".txt",
+      ".md",
+      ".rtf",
+      ".odt",
+      ".epub"
+    ],
+    "Spreadsheets": [
+      ".csv",
+      ".tsv",
+      ".xls",
+      ".xlsx",
+      ".ods"
+    ],
+    "Presentations": [
+      ".ppt",
+      ".pptx",
+      ".key",
+      ".odp"
+    ],
+    "Images": [
+      ".jpg",
+      ".jpeg",
+      ".png",
+      ".gif",
+      ".webp",
+      ".svg",
+      ".bmp",
+      ".heic",
+      ".tiff"
+    ],
+    "Design": [
+      ".psd",
+      ".ai",
+      ".fig",
+      ".xd",
+      ".sketch",
+      ".blend"
+    ],
+    "Audio": [
+      ".mp3",
+      ".wav",
+      ".flac",
+      ".aac",
+      ".ogg",
+      ".m4a",
+      ".opus"
+    ],
+    "Videos": [
+      ".mp4",
+      ".mkv",
+      ".mov",
+      ".avi",
+      ".webm",
+      ".wmv",
+      ".m4v"
+    ],
+    "Archives": [
+      ".zip",
+      ".tar",
+      ".gz",
+      ".tgz",
+      ".bz2",
+      ".xz",
+      ".7z",
+      ".rar"
+    ],
+    "Code": [
+      ".py",
+      ".js",
+      ".ts",
+      ".tsx",
+      ".jsx",
+      ".html",
+      ".css",
+      ".json",
+      ".toml",
+      ".yaml",
+      ".yml",
+      ".sql",
+      ".sh",
+      ".ps1",
+      ".go",
+      ".rs",
+      ".java",
+      ".c",
+      ".cpp"
+    ],
+    "Installers": [
+      ".exe",
+      ".msi",
+      ".dmg",
+      ".pkg",
+      ".deb",
+      ".rpm",
+      ".AppImage"
+    ],
+    "Data": [
+      ".parquet",
+      ".sqlite",
+      ".db",
+      ".xml",
+      ".ndjson"
+    ]
+  },
+  "filenames": {
+    "README": "Documents",
+    "LICENSE": "Documents",
+    "Makefile": "Code",
+    "Dockerfile": "Code",
+    "requirements.txt": "Code",
+    "pyproject.toml": "Code"
+  }
+}

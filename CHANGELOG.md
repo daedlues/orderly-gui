@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Shipped starter JSON config templates (`examples/orderly-config.example.json` and `examples/watchtower-config.example.json`) plus a **Save Example JSON...** button in the desktop GUI.
+- Non-destructive `archive_stale_history()` API and **Archive Stale History...** recovery banner in the GUI to resolve copied/mismatched `.orderly/` journals (such as `"The root changed since planning"`) while preserving user files and `.orderly/config.json`.
+- Preview table stats strip, filename search filter, category dropdown filter, click-to-sort columns, human-readable Run History labels, `Ignore Suffixes` input in Backup mode, `Clear` config button, `Open` folder shortcuts, and a header Light/Dark/System theme selector.
+
+### Changed
+- Replaced the small top-right mode dropdown with a prominent **Organize In-Place** / **Backup to Vault** switcher and context-aware form layout that only displays fields relevant to the active mode.
+- Styled the `ttk.Treeview` preview table to match Dark/Light appearance modes with color-coded status rows and auto-scrolled the summary box to the top on updates.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added
